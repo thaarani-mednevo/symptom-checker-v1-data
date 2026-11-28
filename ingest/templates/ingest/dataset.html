@@ -1,0 +1,74 @@
+{% extends "ingest/base.html" %}{% block content %}
+{% if unpublished %}<div class="banner">📝 <b>{{ unpublished }} unpublished change(s).</b> <a href="{% url 'publish' %}">Review &amp; Publish →</a>
+{% if latest_release %}&nbsp;|&nbsp;<form method="post" action="{% url 'discard' %}" style="display:inline">{% csrf_token %}<button class="warn" onclick="return confirm('Discard all draft changes and restore v{{ latest_release.version }}?')">↩ Discard — restore v{{ latest_release.version }}</button></form>{% endif %}
+</div>{% endif %}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+    <h2 style="margin:0">Dataset <span class="tag">{{ total }} items</span></h2>
+    <a href="{% url 'upload' %}" class="btn">+ Add Data</a>
+  </div>
+  <form method="get" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+    <input name="q" value="{{ g.q }}" placeholder="Search…" style="flex:2;min-width:140px">
+    <select name="topic" style="flex:1;min-width:120px">
+      <option value="">All topics</option>
+      {% for t in topics %}<option value="{{ t.id }}" {% if t.id|stringformat:"s" == g.topic %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
+    </select>
+    <select name="category" style="flex:1;min-width:120px">
+      <option value="">All categories</option>
+      {% for v,l in categories %}<option value="{{ v }}" {% if v == g.category %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+    <button>Filter</button>
+  </form>
+</div>
+
+{% for topic, subs in tree.items %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <h2 style="margin:0">{{ topic.name }}</h2>
+    <form method="post" action="{% url 'delete_topic' %}">{% csrf_token %}
+      <input type="hidden" name="topic_id" value="{{ topic.id }}">
+      <button class="danger" style="font-size:12px" onclick="return confirm('Delete ALL of topic \'{{ topic.name }}\'? This cannot be undone until next publish.')">🗑 Delete topic</button>
+    </form>
+  </div>
+
+  {% for sub, cats in subs.items %}
+  <details open style="margin-top:12px">
+    <summary style="cursor:pointer;font-weight:600;display:flex;justify-content:space-between;align-items:center">
+      <span>{{ sub.name }}</span>
+      <span>
+        <a href="{% url 'editor' sub.id %}" class="btn" style="font-size:12px;padding:4px 10px">✏️ Edit</a>
+        &nbsp;
+        <form method="post" action="{% url 'delete_subtopic' %}" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="sub_id" value="{{ sub.id }}">
+          <button class="danger" style="font-size:12px;padding:4px 10px" onclick="return confirm('Delete sub-topic \'{{ sub.name }}\' and all its items?')">🗑 Delete</button>
+        </form>
+      </span>
+    </summary>
+    {% for label, items in cats.items %}
+    <p style="margin:8px 0 2px"><span class="tag">{{ label }}</span></p>
+    <ul style="margin:0;padding-left:20px">
+      {% for e in items %}
+      <li style="margin:3px 0">
+        <span class="hint mono">#{{ e.serial }}</span> <span class="hint mono">{{ e.uid }}</span>
+        {{ e.content|truncatechars:200 }}
+        {% if e.options %}<div class="hint" style="margin-left:6px">options:
+          {% for o in e.options %}<span class="tag">{{ o.label }}{% if o.followup %} → {{ o.followup.question|truncatechars:30 }}{% endif %}</span> {% endfor %}
+        </div>{% endif %}
+        {% if e.vector %}<span class="hint">vector ✓</span>{% endif %}
+        <form method="post" action="{% url 'delete_item' %}" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="item_id" value="{{ e.id }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="danger" style="padding:0 6px;margin-left:4px" onclick="return confirm('Delete this item?')">✕</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</div>
+{% empty %}
+<div class="card">Data illa. <a href="{% url 'upload' %}">Add data →</a></div>
+{% endfor %}
+{% endblock %}

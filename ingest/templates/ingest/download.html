@@ -1,0 +1,24 @@
+{% extends "ingest/base.html" %}{% block content %}
+<div class="card">
+  <h2>⬇️ Download</h2>
+  {% if latest %}
+  <p class="hint">Live version <b>v{{ latest.version }}</b>. Topic-a select pannunga, format click pannina udane download aagum.</p>
+  <table>
+    <tr><th>Main topic</th><th>Download</th></tr>
+    {% for t in rows %}
+    <tr {% if forloop.first %}style="background:#f0fdf4"{% endif %}>
+      <td><b>{{ t.name }}</b><div class="hint">{{ t.subs }} sub-topic(s)</div></td>
+      <td>
+        {% for v,l in formats %}<a class="btn" style="padding:4px 10px;font-size:12px;margin:2px" href="?topic={{ t.key|urlencode }}&fmt={{ v }}">{{ l }}</a>{% endfor %}
+        <a class="btn" style="padding:4px 10px;font-size:12px;margin:2px;background:#475569" href="?topic={{ t.key|urlencode }}&fmt=zip">⬇ All formats (zip)</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:12px">
+    ⚠️ Publish pannina release innum illa. <a href="{% url 'publish' %}">Publish now →</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

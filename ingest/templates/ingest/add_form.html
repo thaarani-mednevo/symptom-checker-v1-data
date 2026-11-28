@@ -1,0 +1,100 @@
+{# Shared "add data" form. Params: fixed (bool), topic_val, sub_val, next #}
+<form method="post" action="{% url 'upload' %}" enctype="multipart/form-data" class="addform">{% csrf_token %}
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+  {% if fixed %}
+    <input type="hidden" name="topic" value="{{ topic_val }}">
+    <input type="hidden" name="subtopic" value="{{ sub_val }}">
+  {% else %}
+    <h3 class="stephead"><span class="num">1</span> Where does it belong?</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <div style="flex:1;min-width:160px">
+        <label>Topic</label>
+        <input name="topic" class="f-topic" list="tl" placeholder="e.g. Breast" autocomplete="off">
+        <datalist id="tl">{% for t in topics %}<option value="{{ t.name }}">{% endfor %}</datalist>
+      </div>
+      <div style="flex:1;min-width:160px">
+        <label>Sub-topic</label>
+        <input name="subtopic" class="f-sub" list="sl" placeholder="e.g. Breast pain" autocomplete="off">
+        <datalist id="sl">{% for s in subtopics %}<option value="{{ s.name }}">{% endfor %}</datalist>
+      </div>
+    </div>
+    {% if subtopics %}
+    <p class="hint" style="margin-bottom:0">Add more to an existing sub-topic:
+      {% for s in subtopics %}<button type="button" class="chip pick" data-t="{{ s.topic.name }}" data-s="{{ s.name }}">{{ s.topic.name }} › {{ s.name }}</button> {% endfor %}
+    </p>
+    {% endif %}
+    <p class="hint">Leave empty if your file or text already has "Topic:" / "Sub-topic:" lines or columns.</p>
+    <h3 class="stephead"><span class="num">2</span> Add your data <span class="hint">(as much as you want, in any of these ways)</span></h3>
+  {% endif %}
+
+  <div class="tabs">
+    <button type="button" class="tab on" data-tab="paste">✍️ Type or paste</button>
+    <button type="button" class="tab" data-tab="sections">🗂 Fill by section</button>
+    <button type="button" class="tab" data-tab="file">📎 Upload file(s)</button>
+  </div>
+
+  <div class="pane" data-pane="paste">
+    <textarea name="content" rows="9"
+      placeholder="Symptoms:&#10;Sharp pain in one breast&#10;Pain before periods&#10;&#10;Questions:&#10;Since when do you have the pain?&#10;&#10;Red flags:&#10;Hard lump near the nipple"></textarea>
+    <label>Category for lines that have no label</label>
+    <select name="category">
+      {% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+      <option value="red_flags">Red flags</option>
+    </select>
+    <details style="margin-top:10px">
+      <summary class="hint" style="cursor:pointer">What can I paste? (examples)</summary>
+      <div class="hint" style="margin-top:6px">
+        <b>Labelled lines</b> &mdash; a label on its own line, or <span class="mono">Label: text</span>. Labels: Symptoms, Questions, Red flags, Information, Sources.<br>
+        <b>Plain lines</b> &mdash; one item per line, all go into the category above.<br>
+        <b>Table</b> &mdash; first row = column names (symptoms, questions, red flags &hellip;), tab or comma separated.<br>
+        <b>JSON</b> &mdash; a list like <span class="mono">[{"topic":"Breast","subtopic":"Breast pain","category":"symptoms","content":"Sharp pain"}]</span><br>
+        Bullets and numbering (<span class="mono">-</span>, <span class="mono">1.</span>) are ignored.
+      </div>
+    </details>
+  </div>
+
+  <div class="pane" data-pane="sections" style="display:none">
+    <p class="hint">Type in any box you need &mdash; one item per line. Empty boxes are skipped. Everything is <b>added</b> to what is already there.</p>
+    <label>🩺 Symptoms</label><textarea name="sec_symptoms" rows="3" placeholder="Sharp pain in one breast"></textarea>
+    <label>❓ Questions <span class="hint">(asked in this order)</span></label><textarea name="sec_questions" rows="3" placeholder="Since when do you have the pain?"></textarea>
+    <label>🚨 Red flags</label><textarea name="sec_red_flags" rows="2" placeholder="Hard lump near the nipple"></textarea>
+    <label>ℹ️ Information</label><textarea name="sec_information" rows="3" placeholder="Most breast pain is hormonal."></textarea>
+    <label>📚 Sources</label><textarea name="sec_sources" rows="2" placeholder="NHS: Breast pain"></textarea>
+  </div>
+
+  <div class="pane" data-pane="file" style="display:none">
+    <input type="file" name="file" multiple accept="{{ accept }}">
+    <p class="hint">You can select <b>several files at once</b>: Word (.docx), Excel (.xlsx), CSV, JSON, PDF, or text (.txt / .md).
+    Inside Word / PDF / text files use the labels Symptoms, Questions, Red flags, Information, Sources.
+    Excel / CSV: one column per category, or columns <span class="mono">topic, subtopic, category, content</span>.</p>
+    <label>Category for lines that have no label</label>
+    <select name="category">
+      {% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+      <option value="red_flags">Red flags</option>
+    </select>
+  </div>
+
+  <br>
+  <button type="submit" class="submit-btn">Add to draft →</button>
+</form>
+<script>
+(function(){
+  var forms = document.querySelectorAll("form.addform"), form = forms[forms.length-1];
+  function setTab(t){
+    form.querySelectorAll(".tab").forEach(function(b){ b.classList.toggle("on", b.dataset.tab === t); });
+    form.querySelectorAll(".pane").forEach(function(p){
+      var on = p.dataset.pane === t;
+      p.style.display = on ? "" : "none";
+      p.querySelectorAll("input,textarea,select").forEach(function(el){ el.disabled = !on; });   // only the visible tab is sent
+    });
+    form.querySelector(".submit-btn").textContent = t === "file" ? "Upload & add to draft →" : "Add to draft →";
+  }
+  form.querySelectorAll(".tab").forEach(function(b){ b.addEventListener("click", function(){ setTab(b.dataset.tab); }); });
+  form.querySelectorAll(".pick").forEach(function(b){ b.addEventListener("click", function(){
+    form.querySelector(".f-topic").value = b.dataset.t; form.querySelector(".f-sub").value = b.dataset.s;
+    form.querySelector("textarea").focus();
+  }); });
+  setTab("paste");
+})();
+</script>

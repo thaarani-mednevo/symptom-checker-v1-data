@@ -1,0 +1,126 @@
+{% extends "ingest/base.html" %}{% block content %}
+{% if unpublished %}<div class="banner">📝 <b>{{ unpublished }} unpublished change(s).</b> <a href="{% url 'publish' %}">Review &amp; Publish →</a></div>{% endif %}
+
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px">
+  <div>
+    <a href="{% url 'dataset' %}" style="color:#0f766e">← Dataset</a>
+    <h2 style="margin:4px 0">✏️ {{ sub.topic.name }} › {{ sub.name }}</h2>
+    <p class="hint">Edit draft. Changes go live only after Publish. One item per line in each box.</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <form method="post" style="display:inline">{% csrf_token %}
+      <input type="hidden" name="action" value="delete_sub">
+      <button class="danger" onclick="return confirm('Delete sub-topic \'{{ sub.name }}\' and all its items?')">🗑 Delete sub-topic</button>
+    </form>
+    {% if latest_release %}
+    <form method="post" action="{% url 'discard' %}" style="display:inline">{% csrf_token %}
+      <button class="warn" onclick="return confirm('Discard ALL draft changes and restore v{{ latest_release.version }}?')">↩ Discard all drafts</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid">
+<!-- Left column: rename + question order -->
+<div>
+
+<div class="card">
+  <h3>Rename / Move</h3>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="rename_sub">
+    <label>Topic</label>
+    <input name="topic_name" value="{{ sub.topic.name }}" list="tl">
+    <datalist id="tl">{% for s in all_subtopics %}<option value="{{ s.topic.name }}">{% endfor %}</datalist>
+    <label>Sub-topic name</label>
+    <input name="sub_name" value="{{ sub.name }}">
+    <label>Extra detect keywords <span class="hint">(comma-separated, e.g. fever, chest pain)</span></label>
+    <input name="keywords" value="{{ sub.keywords }}">
+    <br><button style="margin-top:10px">Save rename</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>Question order <span class="hint">(drag ↑↓, then Save order)</span></h3>
+  <div id="q-list">
+    {% for it in items_by_cat.questions %}
+    <div class="qbox" draggable="true" data-id="{{ it.id }}">
+      <span style="cursor:grab;color:#94a3b8;margin-right:4px">⠿</span>
+      <span style="flex:1">{{ it.content }}{% if it.options %} <span class="hint">({{ it.options|length }} options)</span>{% endif %}</span>
+    </div>
+    {% empty %}<p class="hint">Questions box la add pannunga.</p>
+    {% endfor %}
+  </div>
+  <button class="btn" style="margin-top:8px;background:#94a3b8" onclick="saveOrder()">Save order</button>
+  <span id="order-msg" class="hint"></span>
+</div>
+</div>
+
+<!-- Right column: 5 boxes -->
+<div>
+<form method="post" id="main-form">{% csrf_token %}
+<input type="hidden" name="action" value="save">
+
+<div class="card">
+  <h3>🩺 Symptoms <span class="hint">— one per line</span></h3>
+  <textarea name="symptoms" rows="6" class="editbox" data-cat="symptoms">{{ text_by_cat.symptoms }}</textarea>
+</div>
+
+<div class="card">
+  <h3>❓ Questions <span class="hint">— one per line, asked in this order</span></h3>
+  <div class="hint" style="margin-bottom:6px">Options: <span class="mono">Question? | opt1, opt2</span> &nbsp; Follow-up: <span class="mono">&gt; opt1 =&gt; Next question? | a, b</span> (use <span class="mono">&gt;&gt;</span> for 2nd level)</div>
+  <textarea name="questions" rows="6" class="editbox" data-cat="questions">{{ text_by_cat.questions }}</textarea>
+</div>
+
+<div class="card">
+  <h3>🚨 Red flags <span class="hint">— one per line, safety rules</span></h3>
+  <textarea name="red_flags" rows="4" class="editbox" data-cat="red_flags">{{ text_by_cat.red_flags }}</textarea>
+</div>
+
+<div class="card">
+  <h3>ℹ️ Information <span class="hint">— one per line</span></h3>
+  <textarea name="information" rows="5" class="editbox" data-cat="information">{{ text_by_cat.information }}</textarea>
+</div>
+
+<div class="card">
+  <h3>📚 Sources <span class="hint">— one per line</span></h3>
+  <textarea name="sources" rows="4" class="editbox" data-cat="sources">{{ text_by_cat.sources }}</textarea>
+</div>
+
+<div class="card">
+  <h3>➕ Others <span class="hint">— custom category, one per line, format: "Category: content"</span></h3>
+  <textarea name="others" rows="4" class="editbox" data-cat="others">{{ text_by_cat.others }}</textarea>
+</div>
+
+<button class="btn" style="width:100%;font-size:16px;padding:12px">💾 Save to Draft</button>
+</form>
+</div>
+</div>
+
+<script>
+// drag-to-reorder questions
+var dragSrc = null;
+document.querySelectorAll("#q-list .qbox").forEach(attachDrag);
+function attachDrag(el){
+  el.addEventListener("dragstart", function(e){ dragSrc=this; e.dataTransfer.effectAllowed="move"; });
+  el.addEventListener("dragover",  function(e){ e.preventDefault(); e.dataTransfer.dropEffect="move"; });
+  el.addEventListener("drop", function(e){
+    e.preventDefault();
+    if(dragSrc===this) return;
+    var list = document.getElementById("q-list");
+    var items = Array.from(list.children);
+    var si = items.indexOf(dragSrc), di = items.indexOf(this);
+    if(si < di) list.insertBefore(dragSrc, this.nextSibling);
+    else        list.insertBefore(dragSrc, this);
+  });
+}
+function saveOrder(){
+  var ids = Array.from(document.querySelectorAll("#q-list .qbox")).map(function(el){ return el.dataset.id; });
+  var fd = new FormData();
+  ids.forEach(function(id){ fd.append("ids[]", id); });
+  fd.append("action","reorder");
+  fd.append("csrfmiddlewaretoken", document.querySelector("[name=csrfmiddlewaretoken]").value);
+  fetch(window.location.href, {method:"POST", body:fd})
+    .then(function(r){ return r.json(); })
+    .then(function(d){ document.getElementById("order-msg").textContent = d.ok ? "✓ Order saved" : "Error"; });
+}
+</script>
+{% endblock %}

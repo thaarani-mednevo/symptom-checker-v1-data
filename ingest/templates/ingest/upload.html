@@ -1,0 +1,243 @@
+{% extends "ingest/base.html" %}{% block content %}
+<div class="grid">
+<div class="card">
+  <h2>Add data</h2>
+  <p class="hint">Tell the symptom checker what it should know: symptoms, follow-up questions, red flags, information and sources.
+  Add as much as you like to a sub-topic &mdash; type, fill by section, or upload files. We detect the format for you, and you can come back and add more any time.</p>
+
+  {% include "ingest/add_form.html" %}
+
+  <div id="qb" style="margin:12px 0;padding:12px;border:1px dashed #0f766e;border-radius:10px;background:#f0fdfa">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <b>❓ Questions &amp; their options</b>
+      <span>
+        <button type="button" id="qb-import" style="background:#94a3b8">⬇ Use the lines I typed above</button>
+        <button type="button" id="qb-new">+ Add question</button>
+      </span>
+    </div>
+    <div id="qb-rows"></div>
+    <div class="hint" style="margin-top:6px">Question type pannunga → <b>+ Add option</b> click → options type pannunga (Enter = next option). Option pakkathula <b>↳</b> click panna follow-up question add pannalaam. Mudinjadhum normal-a add button click pannunga.</div>
+  </div>
+
+  <script>
+  (function () {
+    var ta = document.querySelector('.addform textarea[name="content"]') || document.querySelector('.addform textarea');
+    if (!ta) return;
+    var form = ta.closest('form');
+    var rows = [];
+    var $    = function (id) { return document.getElementById(id); };
+
+    function el(tag, css, text) {
+      var e = document.createElement(tag);
+      if (css)  e.style.cssText = css;
+      if (text) e.textContent = text;
+      return e;
+    }
+    function btn(label, fn, bg) {
+      var b = el('button', 'padding:4px 10px;margin:0 2px;' + (bg ? 'background:' + bg : ''), label);
+      b.type = 'button'; b.onclick = fn; return b;
+    }
+    function focusOpt(ri, oi) {
+      var i = $('qb-rows').querySelector('input[data-k="' + ri + '-' + oi + '"]');
+      if (i) i.focus();
+    }
+    function splitList(s) {
+      return s.split(/[,;]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+
+    function render() {
+      var box = $('qb-rows'); box.innerHTML = '';
+      rows.forEach(function (r, ri) {
+        var card = el('div', 'margin-top:10px;padding:8px;background:#fff;border:1px solid #cbd5e1;border-radius:8px');
+
+        var top = el('div', 'display:flex;gap:6px;align-items:center;flex-wrap:wrap');
+        var qi  = el('input', 'flex:2 1 220px;min-width:160px'); qi.value = r.q; qi.placeholder = 'Question';
+        qi.oninput = function () { r.q = qi.value; sync(); };
+        top.appendChild(qi);
+        top.appendChild(btn('+ Add option', function () {
+          r.opts.push({ label: '', fu: null }); render(); focusOpt(ri, r.opts.length - 1);
+        }));
+        top.appendChild(btn('✕', function () { rows.splice(ri, 1); render(); }, '#b91c1c'));
+        card.appendChild(top);
+
+        var chips = el('div', 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px');
+        r.opts.forEach(function (o, oi) {
+          var c   = el('span', 'display:inline-flex;align-items:center;gap:2px;background:#e0f2f1;border:1px solid #0f766e;border-radius:99px;padding:1px 4px 1px 10px');
+          var inp = el('input', 'width:110px;border:0;background:transparent;padding:2px'); inp.value = o.label; inp.placeholder = 'option';
+          inp.setAttribute('data-k', ri + '-' + oi);
+          inp.oninput = function () { o.label = inp.value; sync(); };
+          inp.onchange = function () {
+            if (/[,;]/.test(inp.value)) {
+              var p = splitList(inp.value); o.label = p[0] || '';
+              for (var k = 1; k < p.length; k++) r.opts.splice(oi + k, 0, { label: p[k], fu: null });
+              render();
+            }
+          };
+          inp.onkeydown = function (e) {
+            if (e.key === 'Enter') {
+              e.preventDefault(); o.label = inp.value;
+              r.opts.splice(oi + 1, 0, { label: '', fu: null }); render(); focusOpt(ri, oi + 1);
+            }
+          };
+          c.appendChild(inp);
+          c.appendChild(btn('↳', function () { o.fu = o.fu ? null : { q: '', opts: '' }; render(); },
+                            o.fu ? '#0f766e' : '#94a3b8'));
+          c.appendChild(btn('×', function () { r.opts.splice(oi, 1); render(); }, '#94a3b8'));
+          chips.appendChild(c);
+        });
+        card.appendChild(chips);
+
+        r.opts.forEach(function (o) {
+          if (!o.fu) return;
+          var f  = el('div', 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 0 18px');
+          f.appendChild(el('span', 'font-size:12px;color:#64748b', '↳ if "' + (o.label || '…') + '" then ask:'));
+          var fq = el('input', 'flex:2 1 180px;min-width:140px'); fq.value = o.fu.q; fq.placeholder = 'Follow-up question';
+          fq.oninput = function () { o.fu.q = fq.value; sync(); };
+          var fo = el('input', 'flex:2 1 160px;min-width:120px'); fo.value = o.fu.opts; fo.placeholder = 'its options (comma separated, optional)';
+          fo.oninput = function () { o.fu.opts = fo.value; sync(); };
+          f.appendChild(fq); f.appendChild(fo);
+          card.appendChild(f);
+        });
+        box.appendChild(card);
+      });
+      sync();
+    }
+
+    function lines() {
+      var out = [];
+      rows.forEach(function (r) {
+        var q = r.q.replace(/\|/g, '/').trim(); if (!q) return;
+        var labels = r.opts.map(function (o) { return o.label.trim(); }).filter(Boolean);
+        out.push(q + (labels.length ? ' | ' + labels.join(', ') : ''));
+        r.opts.forEach(function (o) {
+          var l = o.label.trim();
+          if (l && o.fu && o.fu.q.trim()) {
+            var fo = splitList(o.fu.opts);
+            out.push('> ' + l + ' => ' + o.fu.q.replace(/\|/g, '/').trim() + (fo.length ? ' | ' + fo.join(', ') : ''));
+          }
+        });
+      });
+      return out;
+    }
+
+    var lastBuilt = '';
+    function sync() {
+      var ls = lines().join('\n');
+      if (!ls && !lastBuilt) return;
+      var cur = ta.value, base = cur;
+      if (lastBuilt && cur.slice(-lastBuilt.length) === lastBuilt) base = cur.slice(0, -lastBuilt.length);
+      base = base.replace(/\s+$/, '');
+      ta.value = base + (base && ls ? '\n' : '') + ls;
+      lastBuilt = ls;
+      if (ls) {
+        var cat = form && form.querySelector('select[name="category"]');
+        if (cat) cat.value = 'questions';
+      }
+    }
+
+    $('qb-new').onclick = function () { rows.push({ q: '', opts: [] }); render(); };
+    $('qb-import').onclick = function () {
+      var keep = [];
+      ta.value.split('\n').forEach(function (l) {
+        l = l.trim(); if (!l) return;
+        if (l.indexOf('|') >= 0 || l.charAt(0) === '>') keep.push(l); else rows.push({ q: l, opts: [] });
+      });
+      ta.value = keep.join('\n'); lastBuilt = ''; render();
+    };
+    rows.push({ q: '', opts: [] }); render();
+  })();
+  </script>
+</div>
+
+<div class="card" id="browser">
+  <h2>Your data <span class="tag">draft</span></h2>
+  <p class="hint">Pick a topic, then a sub-topic, to see everything inside it. Draft data is not visible to the symptom checker until you publish.</p>
+  <div id="crumbs" class="hint" style="margin:8px 0"></div>
+  <div id="bview"></div>
+  <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+    <a href="{% url 'flow' %}" class="btn">Test the checker →</a>
+    <a href="{% url 'publish' %}" class="btn" style="background:#475569">Publish</a>
+    <a href="{% url 'dataset' %}" class="btn" style="background:#e2e8f0;color:#334155">See everything</a>
+  </div>
+</div>
+</div>
+
+{{ tree|json_script:"tree-data" }}
+<script>
+(function(){
+  var tree = JSON.parse(document.getElementById("tree-data").textContent);
+  var view = document.getElementById("bview"), crumbs = document.getElementById("crumbs");
+  var SECTIONS = [["symptoms","🩺 Symptoms"],["questions","❓ Questions"],["red_flags","🚨 Red flags"],["information","ℹ️ Information"],["sources","📚 Sources"]];
+  var cur = {t:null, s:null};
+  try { var saved = JSON.parse(sessionStorage.getItem("browse") || "null"); if (saved) cur = saved; } catch(e){}
+
+  function el(tag, cls, text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!==undefined) e.textContent=text; return e; }
+  function count(sub){ var n=0; SECTIONS.forEach(function(x){ n+=sub.sec[x[0]].length; }); Object.keys(sub.sec.others).forEach(function(k){ n+=sub.sec.others[k].length; }); return n; }
+  function save(){ try{ sessionStorage.setItem("browse", JSON.stringify(cur)); }catch(e){} }
+  function fillForm(t, s){
+    var ft=document.querySelector(".f-topic"), fs=document.querySelector(".f-sub");
+    if(ft) ft.value = t || ""; if(fs) fs.value = s || "";
+  }
+  function go(t, s){ cur = {t:t, s:s}; save(); fillForm(t, s); render(); }
+
+  function bigBtn(title, sub, onclick){
+    var b = el("button","pick-card"); b.type="button";
+    b.appendChild(el("b",null,title)); b.appendChild(el("span","hint",sub)); b.onclick=onclick; return b;
+  }
+
+  function render(){
+    view.innerHTML = ""; crumbs.innerHTML = "";
+    var topic = tree.filter(function(x){ return x.name===cur.t; })[0];
+    var sub = topic && topic.subs.filter(function(x){ return x.name===cur.s; })[0];
+    if(!topic){ cur={t:null,s:null}; sub=null; }
+    else if(!sub){ cur.s=null; }
+
+    var a = el("a",null,"All topics"); a.href="#"; a.onclick=function(e){e.preventDefault(); go(null,null);}; crumbs.appendChild(a);
+    if(topic){
+      crumbs.appendChild(document.createTextNode(" › "));
+      if(sub){ var a2=el("a",null,topic.name); a2.href="#"; a2.onclick=function(e){e.preventDefault(); go(topic.name,null);}; crumbs.appendChild(a2);
+               crumbs.appendChild(document.createTextNode(" › ")); crumbs.appendChild(el("b",null,sub.name)); }
+      else crumbs.appendChild(el("b",null,topic.name));
+    }
+
+    if(!topic){                                   // level 1: topics
+      if(!tree.length){ view.appendChild(el("p","hint","No data yet. Add your first topic on the left.")); return; }
+      view.appendChild(el("p","hint","Main topics:"));
+      tree.forEach(function(t){
+        var items=0; t.subs.forEach(function(s){ items+=count(s); });
+        view.appendChild(bigBtn(t.name, t.subs.length+" sub-topic(s) · "+items+" item(s)", function(){ go(t.name,null); }));
+      });
+    } else if(!sub){                              // level 2: sub-topics of the topic
+      view.appendChild(el("p","hint","Sub-topics of "+topic.name+":"));
+      topic.subs.forEach(function(s){
+        var bits=[]; SECTIONS.forEach(function(x){ var n=s.sec[x[0]].length; if(n) bits.push(n+" "+x[1].split(" ").slice(1).join(" ").toLowerCase()); });
+        view.appendChild(bigBtn(s.name, bits.join(" · ") || "empty", function(){ go(topic.name,s.name); }));
+      });
+      var add = el("button","chip","+ Add another sub-topic to "+topic.name); add.type="button";
+      add.onclick=function(){ fillForm(topic.name,""); var f=document.querySelector(".f-sub"); if(f){f.focus(); f.scrollIntoView({block:"center"});} };
+      view.appendChild(add);
+    } else {                                      // level 3: everything in the sub-topic
+      SECTIONS.forEach(function(x){
+        var list = sub.sec[x[0]], box = el("div","node "+(list.length?"green":(x[0]==="red_flags"?"red":"yellow")));
+        box.style.marginBottom="8px";
+        box.appendChild(el("b",null,x[1]+" ("+list.length+")"));
+        if(list.length){ var ol = el(x[0]==="questions"?"ol":"ul"); list.forEach(function(c){ ol.appendChild(el("li",null,c)); }); box.appendChild(ol); }
+        else box.appendChild(el("div","hint", x[0]==="red_flags" ? "None yet. Red flags are safety rules, so please add some." : "Nothing yet."));
+        view.appendChild(box);
+      });
+      Object.keys(sub.sec.others).forEach(function(k){
+        var box=el("div","node green"); box.style.marginBottom="8px"; box.appendChild(el("b",null,k+" ("+sub.sec.others[k].length+")"));
+        var ul=el("ul"); sub.sec.others[k].forEach(function(c){ ul.appendChild(el("li",null,c)); }); box.appendChild(ul); view.appendChild(box);
+      });
+      var row = el("div"); row.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
+      var more = el("button",null,"➕ Add more to this sub-topic"); more.type="button";
+      more.onclick=function(){ fillForm(topic.name,sub.name); var ta=document.querySelector(".addform textarea"); if(ta){ta.focus(); ta.scrollIntoView({block:"center"});} };
+      var ed = el("a","btn","✏️ Edit"); ed.href=sub.edit; ed.style.background="#475569";
+      row.appendChild(more); row.appendChild(ed); view.appendChild(row);
+    }
+  }
+  fillForm(cur.t, cur.s);
+  render();
+})();
+</script>
+{% endblock %}
