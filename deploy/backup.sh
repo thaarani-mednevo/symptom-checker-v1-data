@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Daily Postgres backup. Keeps 14 days. Run `mkdir -p backups` once, then crontab -e (as deploy):
-#   45 2 * * * bash /home/deploy/projects/symptom-checker-v1/deploy/backup.sh >> /home/deploy/projects/symptom-checker-v1/backups/backup.log 2>&1
+# Daily Postgres backup. Keeps 14 days. Run `mkdir -p backups` once, then crontab -e (as ubuntu):
+#   45 2 * * * bash /home/ubuntu/apps/mednevo/symptom_checker_v1/deploy/backup.sh >> /home/ubuntu/apps/mednevo/symptom_checker_v1/backups/backup.log 2>&1
 set -euo pipefail
 umask 077
 
-APP_DIR=/home/deploy/projects/symptom-checker-v1
+APP_DIR=/home/ubuntu/apps/mednevo/symptom_checker_v1
 DEST="$APP_DIR/backups"
 STAMP=$(date +%Y%m%d-%H%M%S)
 

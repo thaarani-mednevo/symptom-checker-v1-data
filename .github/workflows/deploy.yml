@@ -77,7 +77,7 @@ jobs:
           command_timeout: 15m
           script: |
             set -e
-            cd /home/deploy/projects/symptom-checker-v1
+            cd /home/ubuntu/apps/mednevo/symptom_checker_v1
             git fetch --prune origin main
             git reset --hard ${{ github.sha }}
             bash deploy/deploy.sh

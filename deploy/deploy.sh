@@ -3,7 +3,7 @@
 # Safe to run by hand too:  bash deploy/deploy.sh
 set -euo pipefail
 
-APP_DIR=/home/deploy/projects/symptom-checker-v1
+APP_DIR=/home/ubuntu/apps/mednevo/symptom_checker_v1
 VENV="$APP_DIR/venv"
 SERVICE=symptom-checker-v1
 SOCK=/run/symptom-checker-v1/gunicorn.sock

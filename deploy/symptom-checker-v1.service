@@ -8,14 +8,14 @@ Wants=postgresql.service
 
 [Service]
 Type=simple
-User=deploy
+User=ubuntu
 Group=www-data
-WorkingDirectory=/home/deploy/projects/symptom-checker-v1
-EnvironmentFile=/home/deploy/projects/symptom-checker-v1/shared/.env
+WorkingDirectory=/home/ubuntu/apps/mednevo/symptom_checker_v1
+EnvironmentFile=/home/ubuntu/apps/mednevo/symptom_checker_v1/shared/.env
 RuntimeDirectory=symptom-checker-v1
 RuntimeDirectoryMode=0750
 UMask=0007
-ExecStart=/home/deploy/projects/symptom-checker-v1/venv/bin/gunicorn config.wsgi:application \
+ExecStart=/home/ubuntu/apps/mednevo/symptom_checker_v1/venv/bin/gunicorn config.wsgi:application \
     --bind unix:/run/symptom-checker-v1/gunicorn.sock \
     --workers 1 --threads 4 --worker-class gthread \
     --timeout 120 --graceful-timeout 30 \
