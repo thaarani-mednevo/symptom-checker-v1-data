@@ -1,0 +1,28 @@
+# /etc/systemd/system/symptom-checker-v1.service
+# Symptom checker v1 doctor data hub (Django + Gunicorn)
+
+[Unit]
+Description=Mednevo symptom checker v1 data hub (gunicorn)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=deploy
+Group=www-data
+WorkingDirectory=/home/deploy/projects/symptom-checker-v1
+EnvironmentFile=/home/deploy/projects/symptom-checker-v1/shared/.env
+RuntimeDirectory=symptom-checker-v1
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/home/deploy/projects/symptom-checker-v1/venv/bin/gunicorn config.wsgi:application \
+    --bind unix:/run/symptom-checker-v1/gunicorn.sock \
+    --workers 1 --threads 4 --worker-class gthread \
+    --timeout 120 --graceful-timeout 30 \
+    --access-logfile - --error-logfile -
+ExecReload=/bin/kill -s HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

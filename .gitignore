@@ -1,6 +1,21 @@
+# Python / virtualenvs
+env/
 venv/
+.venv/
 __pycache__/
 *.pyc
-db.sqlite3
+
+# Secrets & local state
 .env
+db.sqlite3
+*.log
 *.zip
+
+# Build output
+staticfiles/
+
+# VPS-only: production .env lives here on the server
+shared/
+
+# VPS-only backups (deploy/backup.sh)
+backups/
