@@ -656,6 +656,8 @@ def _load_snapshot(data):
 # 6. Download
 # ---------------------------------------------------------------------------
 
+APPROVED_ONLY = ("json", "flat_json", "vector")     # knowledge-base files: approved questions only
+
 DL_FORMATS = [("json", "JSON (nested)"), ("flat_json", "JSON (flat)"), ("vector", "Vector JSON"),
               ("csv", "CSV"), ("xlsx", "Excel"), ("docx", "Word"), ("pdf", "PDF")]
 
@@ -684,16 +686,21 @@ def download(request):
         if not part and not sub and not all(i.subtopic.review_saved for i in pool):
             messages.error(request, "Save all modules before downloading.")
             return redirect("download")
-        keep = [i for i in pool if i.subtopic.review_saved
-                and (i.category != "questions" or i.review_status == "approved")]
-        keep.sort(key=lambda i: (i.subtopic_id, i.category, i.order_index, i.id))     # document order
+        # decided = approved + disapproved questions (+ all other items) of SAVED modules.
+        # Review formats (csv/xlsx/docx/pdf) carry the doctor's decision + reason; JSON formats stay approved-only.
+        decided = [i for i in pool if i.subtopic.review_saved
+                   and (i.category != "questions" or i.review_status in ("approved", "disapproved"))]
+        approved = [i for i in decided if i.category != "questions" or i.review_status == "approved"]
+        key_fn = lambda i: (i.subtopic_id, i.category, i.order_index, i.id)           # document order
+        decided.sort(key=key_fn); approved.sort(key=key_fn)
+        keep = decided
         if not keep:
             messages.error(request, "No saved modules. Save a module on the Review page.")
             return redirect("download")
         label = slugify(f"{key} {pool[0].subtopic.name}" if sub else key, allow_unicode=True) or "topic"
 
         def one(f):
-            r = export(list(keep), f)
+            r = export(list(approved if f in APPROVED_ONLY else decided), f)
             ext = r["Content-Disposition"].split('filename="')[1].rstrip('"').rsplit(".", 1)[-1]
             suffix = {"flat_json": "_flat", "vector": "_vector"}.get(f, "")
             r["Content-Disposition"] = f'attachment; filename="{label}{suffix}.{ext}"'
@@ -718,15 +725,17 @@ def download(request):
     topics, final = {}, {}
     for i in items:
         s = topics.setdefault(i.subtopic.topic.name, {}).setdefault(
-            i.subtopic_id, {"id": i.subtopic_id, "name": i.subtopic.name, "saved": i.subtopic.review_saved, "q": 0, "ok": 0})
+            i.subtopic_id, {"id": i.subtopic_id, "name": i.subtopic.name, "saved": i.subtopic.review_saved, "q": 0, "ok": 0, "no": 0})
         if i.category != "questions":
             continue
         s["q"] += 1
         if i.review_status == "approved":
             s["ok"] += 1
-            if i.subtopic.review_saved:
-                final.setdefault(i.subtopic.topic.name, {}).setdefault(
-                    (i.subtopic_id, i.subtopic.name), []).append(_q_json(i))
+        elif i.review_status == "disapproved":
+            s["no"] += 1
+        if i.subtopic.review_saved and i.review_status in ("approved", "disapproved"):
+            final.setdefault(i.subtopic.topic.name, {}).setdefault(
+                (i.subtopic_id, i.subtopic.name), []).append(_q_json(i))
     rows = []
     for tname, subs in topics.items():
         mods = [m for _, m in sorted(subs.items(), key=lambda kv: kv[0])]

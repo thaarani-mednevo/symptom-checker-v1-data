@@ -201,6 +201,17 @@ def _by_module(rows):
     return out
 
 
+DEC_COLOR = {"Approved": "166534", "Disapproved": "991B1B", "Edited": "92400E"}
+
+
+def _summary(rows):
+    """'3 questions · 2 approved · 1 disapproved' for module headings."""
+    n = len(rows)
+    a = sum(1 for r in rows if r["decision"] == "Approved")
+    x = sum(1 for r in rows if r["decision"] == "Disapproved")
+    return f"{n} question{'s' if n != 1 else ''} · {a} approved · {x} disapproved"
+
+
 def _master_csv(items):
     q, o = qrows(items), _others(items)
     b = io.StringIO()
@@ -252,7 +263,7 @@ def _master_xlsx(items):
 def _master_docx(items):
     from docx import Document
     from docx.enum.section import WD_ORIENT
-    from docx.shared import Cm, Pt
+    from docx.shared import Cm, Pt, RGBColor
     q, o = qrows(items), _others(items)
     d = Document()
     sec = d.sections[0]
@@ -265,9 +276,9 @@ def _master_docx(items):
     for topic, module, rows in _by_module(q):
         if topic != last_topic:
             d.add_heading(topic, 0 if last_topic is None else 1); last_topic = topic
-        d.add_heading(f"{module}  ({len(rows)} question{'s' if len(rows) != 1 else ''})", 2)
-        t = d.add_table(rows=1, cols=4); t.style = "Light Grid Accent 1"
-        for c, h in zip(t.rows[0].cells, ("Question ID", "Question", "Response type", "Answer options")):
+        d.add_heading(f"{module}  ({_summary(rows)})", 2)
+        t = d.add_table(rows=1, cols=5); t.style = "Light Grid Accent 1"
+        for c, h in zip(t.rows[0].cells, ("Question ID", "Question", "Response type", "Answer options", "Doctor decision")):
             c.text = ""; c.paragraphs[0].add_run(h).bold = True
         for r in rows:
             cells = t.add_row().cells
@@ -280,8 +291,13 @@ def _master_docx(items):
             cells[3].text = r["options_txt"] or "—"
             if r["followup"]:
                 fp = cells[3].add_paragraph(); fp.add_run("Follow-up: ").bold = True; fp.add_run(r["followup"])
+            cells[4].text = ""
+            dr = cells[4].paragraphs[0].add_run(r["decision"] or "Pending"); dr.bold = True
+            dr.font.color.rgb = RGBColor.from_string(DEC_COLOR.get(r["decision"], "475569"))
+            if r["comment"]:
+                cp = cells[4].add_paragraph(); cp.add_run("Comment: ").bold = True; cp.add_run(r["comment"])
         for row in t.rows:
-            for c, w in zip(row.cells, (3, 10, 3, 10.5)):
+            for c, w in zip(row.cells, (2.6, 8.2, 2.6, 8.6, 4.5)):
                 c.width = Cm(w)
     if o:
         d.add_heading("Other items", 1)
@@ -325,20 +341,23 @@ def _master_pdf(items):
     for topic, module, rows in _by_module(q):
         if topic != last_topic:
             parts.append(Paragraph(escape(topic), st["Title"])); last_topic = topic
-        parts.append(Paragraph(f"{escape(module)} <font size=9 color='#64748b'>({len(rows)} question{'s' if len(rows) != 1 else ''})</font>", st["Heading2"]))
-        data = [[Paragraph(h, head) for h in ("Question ID", "Question", "Response type", "Answer options")]]
+        parts.append(Paragraph(f"{escape(module)} <font size=9 color='#64748b'>({escape(_summary(rows))})</font>", st["Heading2"]))
+        data = [[Paragraph(h, head) for h in ("Question ID", "Question", "Response type", "Answer options", "Doctor decision")]]
         spans = []
         for r in rows:
             qtxt = f"<b>{esc(r['question'])}</b>" + (f"<br/><i>Section: {esc(r['section'])}</i>" if r["section"] else "")
+            dec = (f"<font color='#{DEC_COLOR.get(r['decision'], '475569')}'><b>{esc(r['decision'] or 'Pending')}</b></font>"
+                   + (f"<br/>{esc(r['comment'])}" if r["comment"] else ""))
             data.append([Paragraph(esc(r["qid"]), bold), Paragraph(qtxt, cell),
-                         Paragraph(esc(r["rtype"]), cell), Paragraph(esc(r["options_txt"]) or "—", cell)])
+                         Paragraph(esc(r["rtype"]), cell), Paragraph(esc(r["options_txt"]) or "—", cell),
+                         Paragraph(dec, cell)])
             # Follow-up romba neelama irukkum -> reportlab oru row-a split panna mudiyaadhu, so thaniya
             # chunk row-a (full width) pirichi podrom. Appo ethana perusa irundhalum page-ku mela pogaadhu.
             for n, chunk in enumerate(_chunks(r["followup"])):
                 lab = "<b>Follow-up:</b><br/>" if n == 0 else ""
-                data.append(["", Paragraph(lab + esc(chunk), cell), "", ""])
-                spans.append(("SPAN", (1, len(data) - 1), (3, len(data) - 1)))
-        t = Table(data, colWidths=[2.8 * cm, 9 * cm, 2.8 * cm, 11.4 * cm], repeatRows=1)
+                data.append(["", Paragraph(lab + esc(chunk), cell), "", "", ""])
+                spans.append(("SPAN", (1, len(data) - 1), (4, len(data) - 1)))
+        t = Table(data, colWidths=[2.6 * cm, 8.2 * cm, 2.6 * cm, 8.6 * cm, 4.4 * cm], repeatRows=1)
         t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F3864")),
                                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
