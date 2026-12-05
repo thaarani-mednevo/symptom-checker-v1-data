@@ -1,4 +1,4 @@
-import csv, io, json, os
+import csv, io, json, os, re
 VALID = {"symptoms", "questions", "sources", "information", "others"}
 KEYS = {"options", "title", "topic", "subtitle", "subtopic", "category", "custom_category", "content", "information", "text", "vector", "embedding"}
 
@@ -28,8 +28,129 @@ def _json(f, d):
     if isinstance(data, dict): data = data.get("records") or data.get("data") or [data]
     return [_norm(r, d) for r in data if isinstance(r, dict)]
 
+# ---------------------------------------------------------------------------
+# Headings-based tables (CSV / Excel)
+#   Heading names are matched loosely, so all of these work:
+#     Topic | Module | Main topic          -> topic
+#     Sub-topic | Subtopic | Sub topic     -> sub-topic
+#     Symptoms / Questions / Red flags / Information / Sources  -> one column per category
+#   A cell may hold several lines (one item per line). Blank Topic / Sub-topic cells
+#   repeat the value above (merged-cell style).
+# ---------------------------------------------------------------------------
+_HEAD = {"topic": "topic", "module": "topic", "main topic": "topic", "maintopic": "topic", "title": "topic",
+         "subtopic": "subtopic", "sub topic": "subtopic", "sub module": "subtopic", "submodule": "subtopic",
+         "subtitle": "subtopic",
+         "symptom": "symptoms", "symptoms": "symptoms", "question": "questions", "questions": "questions",
+         "red flag": "red_flags", "red flags": "red_flags", "redflags": "red_flags",
+         "info": "information", "information": "information", "source": "sources", "sources": "sources"}
+_CAT_COLS = ("symptoms", "questions", "red_flags", "information", "sources")
+
+
+def _head(k):
+    k = re.sub(r"[\s_\-]+", " ", str(k).strip().lower())
+    return _HEAD.get(k, k)
+
+
+def _table(rows, d):
+    """rows: list of dicts keyed by the file's headings."""
+    out, last_t, last_s = [], "", ""
+    for raw in rows:
+        row = {}
+        for k, v in raw.items():
+            if k is None: continue
+            if isinstance(v, str): v = v.strip()
+            row[_head(k)] = v
+        if not any(v not in (None, "") for v in row.values()): continue
+        if "topic" in row:
+            if row["topic"] in (None, ""): row["topic"] = last_t
+            elif row["topic"] != last_t: last_t, last_s = row["topic"], ""
+        if "subtopic" in row:
+            if row["subtopic"] in (None, ""): row["subtopic"] = last_s
+            else: last_s = row["subtopic"]
+        wide = [c for c in _CAT_COLS if row.get(c) not in (None, "")]
+        flat = row.get("content") or row.get("text") or row.get("category")   # old one-item-per-row layout
+        if wide and not flat:
+            base = {k: v for k, v in row.items() if k in ("topic", "subtopic")}
+            for c in wide:
+                for line in str(row[c]).splitlines():
+                    line = line.strip()
+                    if c != "questions" or not line.startswith(">"):       # '>' = follow-up line, keep as is
+                        line = re.sub(r"^(?:[-*\u2022]+|\d+[.)])\s+", "", line)
+                    if line:
+                        out.append(_norm(dict(base, category=c, content=line), d))
+        else:
+            out.append(_norm(row, d))
+    return out
+
+# ---------------------------------------------------------------------------
+# "Master Review" sheet: one row per question.
+#   Module -> sub-topic. Topic = Topic box, else file name ("Cardiovascular_Module_Master_Review" -> "Cardiovascular")
+# ---------------------------------------------------------------------------
+def _is_master(rows):
+    ks = {re.sub(r"\s+", " ", str(k or "").strip().lower()) for k in (rows[0] if rows else {})}
+    return "question id" in ks and any(k.startswith("question (") for k in ks)
+
+
+def _topic_from_name(name):
+    base = re.sub(r"[_\-]+", " ", os.path.splitext(os.path.basename(name or ""))[0])
+    base = re.sub(r"\b(module|master|review|questions?|dataset|data)\b", " ", base, flags=re.I)
+    return " ".join(base.split()).title() or "Untitled"
+
+
+def _opts_cell(s):
+    out = []
+    for line in str(s or "").splitlines():
+        line = re.sub(r"^\s*(?:\d+[.)]|[-*\u2022]+)\s*", "", line).strip().rstrip(".").strip()
+        if line:
+            out.append({"label": line})
+    return out
+
+
+def _rtype(raw, has_opts):
+    s = str(raw or "").lower()
+    if "multi" in s:
+        t = "multi_choice"
+    elif "single" in s or "relationship" in s:
+        t = "single_choice"
+    elif "numer" in s:
+        t = "number"
+    elif "text" in s:
+        t = "text"
+    else:
+        t = "single_choice" if has_opts else "text"
+    if has_opts and t in ("text", "number"):        # options irundha adhuve answer
+        t = "single_choice"
+    return t
+
+
+def _master(rows, d, fname):
+    topic = d["topic"] or _topic_from_name(fname)
+    out = []
+    for raw in rows:
+        r = {re.sub(r"\s+", " ", str(k or "").strip().lower()): v for k, v in raw.items()}
+        cell = lambda *pre: next((str(v).strip() for k, v in r.items()
+                                  if v not in (None, "") and k.startswith(pre)), "")
+        q = " ".join(cell("question (").strip("\u201c\u201d\" ").split()).replace("|", "/")
+        if not q:
+            continue                                   # note-only rows (patient question illa)
+        opts = _opts_cell(cell("answer options"))
+        rdoc = cell("response type")
+        decision, comment = cell("doctor decision").lower(), cell("doctor comments")
+        status = "approved" if decision.startswith("approv") else \
+                 "disapproved" if decision.startswith(("disapprov", "reject")) else "pending"
+        out.append({"topic": topic, "subtopic": cell("module") or d["subtopic"] or "General",
+                    "category": "questions", "custom_category": "", "content": q,
+                    "options": opts, "vector": None,
+                    "extra": {"response_type": _rtype(rdoc, bool(opts)), "review_status": status,
+                              "review_reason": comment if status == "disapproved" else "",
+                              "meta": {"qid": cell("question id"), "section": cell("section"),
+                                       "note": cell("clinical"), "followup": cell("conditional"),
+                                       "rdoc": rdoc}}})
+    return out
+
 def _csv(f, d):
-    return [_norm(r, d) for r in csv.DictReader(io.StringIO(f.read().decode("utf-8-sig")))]
+    rows = list(csv.DictReader(io.StringIO(f.read().decode("utf-8-sig"))))
+    return _master(rows, d, getattr(f, "name", "")) if _is_master(rows) else _table(rows, d)
 
 def _xlsx(f, d):
     from openpyxl import load_workbook
@@ -37,7 +158,8 @@ def _xlsx(f, d):
     rows = list(ws.iter_rows(values_only=True))
     if not rows: return []
     head = [str(h or "").strip() for h in rows[0]]
-    return [_norm(dict(zip(head, r)), d) for r in rows[1:] if any(c is not None for c in r)]
+    recs = [dict(zip(head, r)) for r in rows[1:] if any(c is not None for c in r)]
+    return _master(recs, d, getattr(f, "name", "")) if _is_master(recs) else _table(recs, d)
 
 def _text_entry(text, f, d):
     t = dict(d); t["topic"] = d["topic"] or os.path.splitext(f.name)[0]

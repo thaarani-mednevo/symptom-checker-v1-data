@@ -1,0 +1,304 @@
+{% extends "ingest/base.html" %}{% block content %}
+<style>
+.st{font-size:11px;border-radius:99px;padding:2px 9px;font-weight:600}
+.st.pending{background:#e2e8f0;color:#475569}.st.approved{background:#dcfce7;color:#166534}
+.st.disapproved{background:#fee2e2;color:#991b1b}.st.edited{background:#fef3c7;color:#92400e}
+.qcard{border:1px solid #e2e8f0;border-left:4px solid #94a3b8;border-radius:8px;padding:10px 12px;margin:8px 0;background:#fff}
+.qcard.approved{border-left-color:#16a34a}.qcard.disapproved{border-left-color:#dc2626}.qcard.edited{border-left-color:#d97706}
+.ab{padding:5px 12px;font-size:13px}.ab.ok{background:#16a34a}.ab.no{background:#dc2626}.ab.gr{background:#94a3b8}
+.ab:disabled{opacity:.4;cursor:not-allowed}
+.edit{background:#f8fafc;border:1px dashed #cbd5e1;border-radius:6px;padding:10px;margin-top:8px}
+.edit textarea{min-height:70px}.old{color:#991b1b;text-decoration:line-through}
+details.t>summary{font-size:17px;font-weight:700;cursor:pointer}details.s>summary{font-weight:600;cursor:pointer;margin:8px 0}
+.prog{font-size:12px;color:#64748b;font-weight:400;margin-left:8px}
+.modbar{margin:6px 0 10px;display:flex;gap:8px;align-items:center}
+.sv{font-size:12px;color:#64748b;margin-left:auto;align-self:center}.sv.ok{color:#166534}.sv.err{color:#991b1b;font-weight:600}.sv.busy{color:#92400e}
+#savebar{position:sticky;top:0;z-index:5;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;margin-bottom:10px;display:flex;gap:10px;align-items:center;font-size:13px}
+#savebar.ok{border-color:#86efac;background:#f0fdf4}#savebar.busy{border-color:#fcd34d;background:#fffbeb}#savebar.err{border-color:#fca5a5;background:#fef2f2}
+.mberr{color:#991b1b;font-size:12px}
+.pre{white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px;font-size:12px;margin:4px 0;font-family:inherit}
+</style>
+
+<div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+  <h2 style="margin:0">Review questions</h2>
+  <form method="get" style="display:flex;gap:6px;align-items:center">
+    <label style="margin:0">File</label>
+    <select name="file" onchange="this.form.submit()" style="width:auto;min-width:200px">
+      <option value="">All files</option>
+      {% for f in files %}<option value="{{ f }}" {% if f == fsel %}selected{% endif %}>{{ f }}</option>{% endfor %}
+    </select>
+  </form>
+  {% if fsel %}
+  <form method="post" action="{% url 'undo_upload' %}" style="margin:0" onsubmit="return confirm(this.dataset.msg)"
+        data-msg="Undo: remove the upload '{{ fsel }}'? All questions that came from this file (including reviewed ones) will be deleted. This cannot be undone.">
+    {% csrf_token %}<input type="hidden" name="file" value="{{ fsel }}"><input type="hidden" name="next" value="{% url 'modules' %}">
+    <button class="danger" style="padding:6px 12px">↩ Undo this upload</button>
+  </form>
+  {% endif %}
+  <a class="btn" href="{% url 'download' %}">Next: View &amp; Download →</a>
+</div>
+
+<div id="savebar" class="ok"><span id="sbmsg">All changes saved ✓</span>
+  <button class="ab" id="saveall" style="margin-left:auto" title="Save all open edits now">💾 Save all</button></div>
+<div id="root"></div>
+{% if not data %}<div class="card">No questions yet. <a href="{% url 'upload' %}">Go to Upload →</a></div>{% endif %}
+
+{{ data|json_script:"qdata" }}
+{{ rtypes|json_script:"rtypes" }}
+<script>
+const DATA = JSON.parse(document.getElementById("qdata").textContent);
+const RT   = JSON.parse(document.getElementById("rtypes").textContent);
+const CSRF = "{{ csrf_token }}";
+// URL-a hard-code pannala: Django url tag use pannurom, so local-um, server-la (subpath / proxy) um work aagum
+const URL_REVIEW = "{% url 'review_item' 0 %}", URL_SAVEMOD = "{% url 'save_module' 0 %}";
+const urlFor = (base, id) => base.replace(/0\/$/, id + "/");
+const LBL  = {pending:"Pending", approved:"Approved", disapproved:"Disapproved", edited:"Edited - needs approval"};
+const esc  = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rtl  = v => (RT.find(x => x[0] === v) || [v, v])[1];
+const byId = {}, subById = {};
+DATA.forEach(t => t.subs.forEach(s => { subById[s.id] = s; s.questions.forEach(q => { byId[q.id] = q; q._sub = s; }); }));
+let first = true;
+
+/* ---------- save status (top bar) ---------- */
+let inflight = 0, failed = 0;
+function bar() {
+  const el = document.getElementById("savebar"), m = document.getElementById("sbmsg");
+  const dirty = Object.values(byId).some(q => q._editing && isDirty(q));
+  let cls = "ok", msg = "All changes saved ✓";
+  if (failed)        { cls = "err";  msg = "⚠ " + failed + " change(s) failed to save - click 'Save all'"; }
+  else if (inflight) { cls = "busy"; msg = "Saving…"; }
+  else if (dirty)    { cls = "busy"; msg = "Unsaved edits (auto-save pending, or click Save all)"; }
+  el.className = cls; m.textContent = msg;
+}
+window.addEventListener("beforeunload", e => {
+  if (inflight || Object.values(byId).some(q => q._editing && isDirty(q))) { e.preventDefault(); e.returnValue = ""; }
+});
+
+/* ---------- panel <-> data ---------- */
+function formVals(q) {   // panel-la ippo irukkura values (illana last draft / saved values)
+  const card = document.querySelector(`.qcard[data-id="${q.id}"]`), f = card && card.querySelector(".edit");
+  if (f) return {reason: f.querySelector(".f-reason").value.trim(), text: f.querySelector(".f-q").value,
+                 rtype: f.querySelector(".f-rt").value, options: f.querySelector(".f-opts").value,
+                 followup: f.querySelector(".f-fu").value};
+  return q._draft || {reason: q.reason, text: q.text, rtype: q.rtype, options: q.options.join("\n"), followup: q.followup};
+}
+const sq   = s => String(s ?? "").replace(/\s+/g, " ").trim();
+const norm = s => String(s ?? "").split(/\r?\n/).map(sq).filter(Boolean).join("\n");
+// Compare against what the panel showed when it OPENED (q._base), not the raw DB value -
+// doc-la irundhu vandha extra space / CRLF yaala thappa "edited" aagaadhu.
+function fieldsChanged(q, v) {
+  const b = q._base || v;
+  return sq(v.text) !== sq(b.text) || v.rtype !== b.rtype || norm(v.options) !== norm(b.options)
+      || sq(v.followup) !== sq(b.followup);
+}
+// Edit pannina -> "edit" (re-approve venum). Reason mattum -> "disapprove". Onnum maaralana -> save illa.
+function planSave(q) {
+  const v = formVals(q);
+  if (fieldsChanged(q, v)) return {_f: 1, action: "edit", reason: v.reason, question: v.text, rtype: v.rtype,
+                                   options: v.options.split("\n"), followup: v.followup};
+  if (v.reason !== ((q._base || q).reason || "")) {
+    if (q.status === "edited") return {action: "edit", reason: v.reason, question: q.text, rtype: q.rtype,
+                                       options: q.options, followup: q.followup};
+    if (v.reason) return {action: "disapprove", reason: v.reason};
+  }
+  return null;
+}
+const isDirty = q => !!planSave(q);
+
+/* ---------- HTML ---------- */
+function qHTML(q, editing, locked) {
+  const opts = q.options.map(o => `<span class="tag">${esc(o)}</span>`).join(" ");
+  const fus  = q.followups.map(f => `<div class="hint" style="margin-left:${f.depth*14}px">↳ if <b>${esc(f.when)}</b>: ${esc(f.question)} ${f.options.length ? "[" + f.options.map(esc).join(", ") + "]" : ""}</div>`).join("");
+  const fut  = q.followup ? `<details style="margin-top:6px"><summary class="hint" style="cursor:pointer">Follow-up / conditional (as in doc)</summary><div class="pre">${esc(q.followup)}</div></details>` : "";
+  const note = q.note ? `<details style="margin-top:4px"><summary class="hint" style="cursor:pointer">Clinical note (as in doc)</summary><div class="pre">${esc(q.note)}</div></details>` : "";
+  const diff = (q.status === "edited" || q.status === "approved") && q.orig ? `
+     <div class="hint" style="margin-top:6px">Before: <span class="old">${esc(q.orig.content)}</span>
+       ${q.orig.options.length ? "[" + q.orig.options.map(esc).join(", ") + "]" : ""} · ${esc(rtl(q.orig.response_type))}</div>` : "";
+  const reason = q.reason ? `<div class="hint" style="color:#991b1b">Reason: ${esc(q.reason)}</div>` : "";
+  const d = q._draft || {reason: q.reason, text: q.text, rtype: q.rtype, options: q.options.join("\n"), followup: q.followup};
+  const edit = editing ? `
+    <div class="edit">
+      <div class="hint" style="margin-bottom:4px">Entering a reason → <b>Disapprove</b>; changing the question or options → <b>Edited</b>. Changes auto-save (or click 💾 Save).</div>
+      <label>Reason</label><input class="f-reason" value="${esc(d.reason)}" placeholder="Why disapprove? / edit reason">
+      <label>Question</label><input class="f-q" value="${esc(d.text)}">
+      <label>Response type</label>
+      <select class="f-rt">${RT.map(r => `<option value="${r[0]}" ${r[0] === d.rtype ? "selected" : ""}>${r[1]}</option>`).join("")}</select>
+      <label>Options <span class="hint">(one per line)</span></label>
+      <textarea class="f-opts">${esc(d.options)}</textarea>
+      <label>Follow-up / conditional text</label>
+      <textarea class="f-fu">${esc(d.followup)}</textarea>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+        <button class="ab ok" data-a="savenow">💾 Save</button>
+        <button class="ab gr" data-a="done">Done</button>
+        <span class="sv"></span>
+      </div>
+    </div>` : "";
+  const btns = (editing || locked) ? "" : `
+    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+      <button class="ab ok" data-a="approve">${q.status === "edited" ? "✔ Approve edited" : "✔ Approve"}</button>
+      <button class="ab no" data-a="open">✖ Disapprove / Edit</button>
+    </div>`;
+  const apr = editing && !locked ? `<div style="margin-top:6px"><button class="ab ok" data-a="approve">✔ Approve (as it is)</button></div>` : "";
+  return `<div class="qcard ${q.status}" data-id="${q.id}"><div class="qview">
+    <div style="display:flex;justify-content:space-between;gap:8px">
+      <div><span class="hint mono">${esc(q.qid || q.uid)}</span> <b>${esc(q.text)}</b>
+        ${q.section ? `<div class="hint">Section: ${esc(q.section)}</div>` : ""}</div>
+      <span class="st ${q.status}">${LBL[q.status]}</span></div>
+    <div style="margin-top:4px"><span class="tag" style="background:#ede9fe">${esc(rtl(q.rtype))}</span> ${opts}</div>
+    ${fus}${fut}${note}${diff}${reason}${btns}${apr}</div>${edit}</div>`;
+}
+
+function counts(qs) {
+  const c = {approved: 0, disapproved: 0, edited: 0, pending: 0};
+  qs.forEach(q => c[q.status]++);
+  return c;
+}
+
+function progText(s) {
+  const c = counts(s.questions);
+  return `${c.approved} approved · ${c.disapproved} disapproved · ${c.pending + c.edited} pending`;
+}
+function barHTML(s) {
+  const n = s.questions.length, c = counts(s.questions), done = c.approved + c.disapproved;
+  return s.saved
+    ? `<span class="st approved">Saved ✓</span> <button class="ab gr" data-sa="reopen" data-sid="${s.id}">Reopen</button>`
+    : `<button class="ab ok" data-sa="save" data-sid="${s.id}">💾 Save module</button>
+       <span class="hint">${done === n ? "All questions are decided - click Save module" : (n - done) + " question(s) pending (decisions already auto-saved)"}</span>
+       <span class="mberr" data-mberr="${s.id}"></span>`;
+}
+function subHTML(s, isOpen) {
+  return `<details class="s" data-k="s:${s.id}" ${isOpen("s:" + s.id) ? "open" : ""}>
+    <summary>${esc(s.name)}<span class="prog" data-prog="${s.id}">${progText(s)}</span></summary>
+    <div class="modbar" data-mb="${s.id}">${barHTML(s)}</div>
+    ${s.questions.map(q => qHTML(q, q._editing, s.saved)).join("")}
+  </details>`;
+}
+
+function render() {
+  Object.values(byId).forEach(q => { if (q._editing && document.querySelector(`.qcard[data-id="${q.id}"] .edit`)) q._draft = formVals(q); });
+  const open = new Set([...document.querySelectorAll("details[open]")].map(d => d.dataset.k));
+  const isOpen = k => (first && k.startsWith("t:")) || open.has(k);
+  document.getElementById("root").innerHTML = DATA.map(t => {
+    const saved = t.subs.filter(s => s.saved).length;
+    return `<div class="card"><details class="t" data-k="t:${esc(t.topic)}" ${isOpen("t:" + t.topic) ? "open" : ""}>
+      <summary>${esc(t.topic)}<span class="prog">${saved}/${t.subs.length} modules saved</span></summary>
+      ${t.subs.map(s => subHTML(s, isOpen)).join("")}
+    </details></div>`;
+  }).join("");
+  first = false; bar();
+}
+
+/* panel-a thodaama, card header + module progress mattum update (typing focus poga koodadhu) */
+function refreshInPlace(q) {
+  const card = document.querySelector(`.qcard[data-id="${q.id}"]`); if (!card) return render();
+  card.className = "qcard " + q.status;
+  const tmp = document.createElement("div"); tmp.innerHTML = qHTML(q, q._editing, q._sub.saved);
+  card.querySelector(".qview").innerHTML = tmp.querySelector(".qview").innerHTML;
+  const s = q._sub, pg = document.querySelector(`[data-prog="${s.id}"]`), mb = document.querySelector(`[data-mb="${s.id}"]`);
+  if (pg) pg.textContent = progText(s);
+  if (mb) mb.innerHTML = barHTML(s);
+}
+
+/* ---------- network ---------- */
+async function post(url, body) {
+  let r;
+  try {
+    r = await fetch(url, {method: "POST", credentials: "same-origin",
+        headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF}, body: JSON.stringify(body)});
+  } catch (e) { return {ok: false, error: "Could not connect to the server (network error). Please try again in a moment."}; }
+  if (r.redirected || !(r.headers.get("content-type") || "").includes("json"))
+    return {ok: false, error: "Your session has expired. Please reload the page and log in again."};
+  return r.json();
+}
+
+const saving = {};          // qid -> promise chain (oru question-ku oru nerathula oru save mattum)
+function svMsg(q, cls, txt) {
+  const el = document.querySelector(`.qcard[data-id="${q.id}"] .sv`);
+  if (el) { el.className = "sv " + cls; el.textContent = txt; }
+}
+function saveQ(q, plan, {quiet = false} = {}) {
+  plan = plan || planSave(q);
+  if (!plan) { svMsg(q, "ok", "✓ Already saved (no changes)"); return Promise.resolve(true); }
+  const run = async () => {
+    inflight++; svMsg(q, "busy", "Saving…"); bar();
+    const {_f, ...body} = plan;
+    const j = await post(urlFor(URL_REVIEW, q.id), body);
+    inflight--;
+    if (!j.ok) { failed = Math.max(failed, 1); svMsg(q, "err", "✗ " + j.error); bar(); return false; }
+    failed = 0;
+    if (q._base && body.action === "edit" && _f)
+      q._base = {reason: body.reason, text: body.question, rtype: body.rtype, options: body.options.join("\n"), followup: body.followup};
+    else if (q._base && body.reason !== undefined) q._base = Object.assign({}, q._base, {reason: body.reason});
+    Object.assign(q, j.q, {uid: q.uid});
+    svMsg(q, "ok", "✓ Saved " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}));
+    refreshInPlace(q); bar();
+    const cd = document.querySelector(`.qcard[data-id="${q.id}"]`);
+    if (cd) { cd.style.boxShadow = "0 0 0 3px #86efac"; setTimeout(() => cd.style.boxShadow = "", 1200); }
+    return true;
+  };
+  return saving[q.id] = (saving[q.id] || Promise.resolve()).then(run);
+}
+
+const timers = {};
+function autosave(q, delay) {
+  clearTimeout(timers[q.id]);
+  svMsg(q, "busy", isDirty(q) ? "Unsaved…" : ""); bar();
+  timers[q.id] = setTimeout(() => { if (isDirty(q)) saveQ(q); else bar(); }, delay);
+}
+async function flush(qs) {
+  let ok = true;
+  for (const q of qs) { clearTimeout(timers[q.id]); if (q._editing && isDirty(q)) ok = (await saveQ(q)) && ok; }
+  return ok;
+}
+
+/* ---------- events ---------- */
+const root = document.getElementById("root");
+root.addEventListener("input",  e => { const c = e.target.closest(".qcard"); if (c && e.target.closest(".edit")) autosave(byId[c.dataset.id], 1200); });
+root.addEventListener("change", e => { const c = e.target.closest(".qcard"); if (c && e.target.closest(".edit")) autosave(byId[c.dataset.id], 0); });
+root.addEventListener("focusout", e => { const c = e.target.closest(".qcard"); if (c && e.target.closest(".edit")) autosave(byId[c.dataset.id], 0); });
+
+root.addEventListener("click", async e => {
+  const sb = e.target.closest("button[data-sa]");
+  if (sb) {
+    const s = subById[sb.dataset.sid], err = document.querySelector(`[data-mberr="${s.id}"]`);
+    if (sb.dataset.sa === "save" && !(await flush(s.questions))) { if (err) err.textContent = "Edit could not be saved - see above"; return; }
+    if (sb.dataset.sa === "save") {
+      const left = s.questions.filter(q => !["approved", "disapproved"].includes(q.status));
+      if (left.length) {
+        if (err) err.textContent = "Still pending: " + left.map(q => (q.qid || q.uid) + (q.status === "edited" ? " (edited - needs approval)" : "")).join(", ");
+        const c = document.querySelector(`.qcard[data-id="${left[0].id}"]`);
+        if (c) { c.scrollIntoView({behavior: "smooth", block: "center"}); c.style.outline = "3px solid #f59e0b"; setTimeout(() => c.style.outline = "", 2500); }
+        return;
+      }
+    }
+    inflight++; bar();
+    const j = await post(urlFor(URL_SAVEMOD, s.id), {action: sb.dataset.sa});
+    inflight--;
+    if (!j.ok) { bar(); const er = document.querySelector(`[data-mberr="${s.id}"]`); if (er) er.textContent = j.error; return; }
+    s.saved = j.saved;
+    if (j.saved) s.questions.forEach(q => { q._editing = false; q._draft = q._base = null; });
+    const d = document.querySelector(`details[data-k="s:${s.id}"]`);
+    if (d && j.saved) d.open = false;
+    render();
+    return;
+  }
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const card = b.closest(".qcard"), q = byId[card.dataset.id], a = b.dataset.a;
+  if (a === "open")          { q._editing = true; q._draft = null; q._base = null; render(); q._base = formVals(q); }
+  else if (a === "savenow")  { clearTimeout(timers[q.id]); saveQ(q); }
+  else if (a === "done")     { await flush([q]); q._editing = false; q._draft = q._base = null; render(); }
+  else if (a === "approve")  {
+    clearTimeout(timers[q.id]);
+    if (q._editing && isDirty(q) && !(await saveQ(q))) return;     // pending edit mudhala save, appuram approve
+    q._editing = false; q._draft = q._base = null;
+    if (await saveQ(q, {action: "approve"})) render();
+  }
+});
+
+document.getElementById("saveall").addEventListener("click", async () => {
+  const ok = await flush(Object.values(byId));
+  if (ok) { failed = 0; } bar();
+});
+render();
+</script>
+{% endblock %}

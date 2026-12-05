@@ -1,24 +1,100 @@
 {% extends "ingest/base.html" %}{% block content %}
+<style>.old{color:#991b1b;text-decoration:line-through}</style>
 <div class="card">
-  <h2>⬇️ Download</h2>
-  {% if latest %}
-  <p class="hint">Live version <b>v{{ latest.version }}</b>. Topic-a select pannunga, format click pannina udane download aagum.</p>
+  <h2 style="margin-top:0">View &amp; Download</h2>
+  <p class="hint">Each module you save on the Review page appears here. Once all modules are saved, you can download a single file for the topic. Only approved questions are exported.</p>
+</div>
+
+<form method="get" class="card" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+  <div style="min-width:240px;flex:1"><label style="margin-top:0">Main module (topic)</label>
+    <select name="show" onchange="this.form.submit()">
+      <option value="">All ({{ total_topics }})</option>
+      {% for o in topic_opts %}<option value="{{ o.name }}" {% if o.name == fshow %}selected{% endif %}>{{ o.name }} · {{ o.done }}/{{ o.total }} saved</option>{% endfor %}
+    </select></div>
+  <div style="min-width:180px"><label style="margin-top:0">Status</label>
+    <select name="status" onchange="this.form.submit()">
+      <option value="">All</option>
+      <option value="ready"   {% if fstat == "ready" %}selected{% endif %}>Ready to download (all saved)</option>
+      <option value="pending" {% if fstat == "pending" %}selected{% endif %}>Save pending</option>
+    </select></div>
+  {% if fshow or fstat %}<a class="btn" style="background:#64748b" href="{% url 'download' %}">✕ Clear filter</a>{% endif %}
+  {% if n_empty %}<div class="hint" style="width:100%">
+    {% if show_empty %}Showing {{ n_empty }} topic(s) with no questions. <a href="?{% if fshow %}show={{ fshow|urlencode }}{% endif %}">Hide</a>
+    {% else %}{{ n_empty }} topic(s) with no questions are hidden (nothing to save in them). <a href="?empty=1">Show</a>{% endif %}</div>{% endif %}
+</form>
+
+{% if not fshow and rows %}
+<div class="card">
+  <h3 style="margin-top:0">Main modules <span class="hint">(open a module to see its sub-modules and downloads)</span></h3>
   <table>
-    <tr><th>Main topic</th><th>Download</th></tr>
+    <tr><th>Main module</th><th>Sub modules saved</th><th>Questions</th><th>Approved</th><th></th></tr>
     {% for t in rows %}
-    <tr {% if forloop.first %}style="background:#f0fdf4"{% endif %}>
-      <td><b>{{ t.name }}</b><div class="hint">{{ t.subs }} sub-topic(s)</div></td>
-      <td>
-        {% for v,l in formats %}<a class="btn" style="padding:4px 10px;font-size:12px;margin:2px" href="?topic={{ t.key|urlencode }}&fmt={{ v }}">{{ l }}</a>{% endfor %}
-        <a class="btn" style="padding:4px 10px;font-size:12px;margin:2px;background:#475569" href="?topic={{ t.key|urlencode }}&fmt=zip">⬇ All formats (zip)</a>
-      </td>
+    <tr>
+      <td><b>{{ t.name }}</b></td>
+      <td>{{ t.done }}/{{ t.total }} {% if t.all %}<span class="tag" style="background:#dcfce7">Ready ✓</span>{% else %}<span class="tag" style="background:#fef3c7">{{ t.pending }} pending</span>{% endif %}</td>
+      <td>{{ t.q }}</td><td>{{ t.ok }}</td>
+      <td><a class="btn" style="padding:4px 12px;font-size:13px" href="?show={{ t.name|urlencode }}{% if show_empty %}&empty=1{% endif %}">Open →</a></td>
     </tr>
     {% endfor %}
   </table>
-  {% else %}
-  <div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:12px">
-    ⚠️ Publish pannina release innum illa. <a href="{% url 'publish' %}">Publish now →</a>
+</div>
+{% endif %}
+
+{% if fshow or not rows %}
+{% for t in rows %}
+<div class="card">
+  <h3 style="margin-top:0">{{ t.name }} <span class="hint">{{ t.done }}/{{ t.total }} modules saved</span></h3>
+  <table>
+    <tr><th>Module</th><th>Questions</th><th>Approved</th><th>Status</th><th>Download this module</th></tr>
+    {% for m in t.mods %}
+    <tr>
+      <td>{{ m.name }}</td><td>{{ m.q }}</td><td>{{ m.ok }}</td>
+      <td>{% if m.saved %}<span class="tag" style="background:#dcfce7">Saved ✓</span>{% else %}<span class="tag" style="background:#fef3c7">Not saved</span>{% endif %}</td>
+      <td>{% if m.saved %}{% for v,l in formats %}<a class="btn" style="padding:2px 8px;font-size:11px;margin:1px" title="{{ l }}" href="?topic={{ t.name|urlencode }}&sub={{ m.id }}&fmt={{ v }}">{{ v|upper }}</a>{% endfor %}{% else %}<span class="hint">Save it first</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <div style="margin-top:14px;padding:12px;border:2px solid #0f766e;border-radius:8px;background:#f0fdfa">
+    <b>⬇ Download whole {{ t.name }}</b> <span class="mono">{{ t.file }}.&lt;format&gt;</span>
+    {% if not t.all %}<div class="hint">Only the {{ t.done }}/{{ t.total }} saved modules will be included. Save all modules to download the full {{ t.name }} file.</div>{% endif %}
+    <div style="margin-top:6px">
+    {% if t.done %}
+      {% for v,l in formats %}<a class="btn" style="padding:4px 10px;font-size:12px;margin:2px" href="?topic={{ t.name|urlencode }}&fmt={{ v }}{% if not t.all %}&part=1{% endif %}">{{ l }}</a>{% endfor %}
+      <a class="btn" style="padding:4px 10px;font-size:12px;margin:2px;background:#475569" href="?topic={{ t.name|urlencode }}&fmt=zip{% if not t.all %}&part=1{% endif %}">⬇ All formats (zip)</a>
+    {% else %}<span class="hint">Save at least one module to enable downloads.</span>{% endif %}
+    </div>
   </div>
+  {% if not t.all %}
+  <div class="banner" style="margin-top:12px">⚠️ {{ t.pending }} module(s) not saved yet. <a href="{% url 'modules' %}">← Go to Review and save them</a></div>
   {% endif %}
 </div>
+{% empty %}
+<div class="card">{% if fshow or fstat %}No topics match this filter. <a href="{% url 'download' %}">Clear filter</a>{% else %}No data yet. <a href="{% url 'upload' %}">Go to Upload →</a>{% endif %}</div>
+{% endfor %}
+{% endif %}
+
+{% if fshow %}
+{% for t in final %}
+<div class="card">
+  <h3 style="margin-top:0">{{ t.topic }} · saved &amp; approved questions</h3>
+  {% for s in t.subs %}
+  <details style="margin-top:8px">
+    <summary style="font-weight:600;cursor:pointer">{{ s.name }} <span class="hint">({{ s.questions|length }} questions)</span></summary>
+    <ol style="margin:6px 0">
+      {% for q in s.questions %}
+      <li style="margin:6px 0">
+        <span class="hint mono">{{ q.qid|default:q.uid }}</span> <b>{{ q.text }}</b>
+        <span class="tag">{{ q.rtype }}</span>
+        {% if q.options %}<div class="hint">{% for o in q.options %}<span class="tag">{{ o }}</span> {% endfor %}</div>{% endif %}
+        {% if q.followup %}<details><summary class="hint" style="cursor:pointer">Follow-up</summary><div style="white-space:pre-wrap;font-size:12px">{{ q.followup }}</div></details>{% endif %}
+        {% if q.orig %}<div class="hint">Before: <span class="old">{{ q.orig.content }}</span>{% if q.orig.options %} [{{ q.orig.options|join:", " }}]{% endif %}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endif %}
 {% endblock %}

@@ -19,3 +19,6 @@ shared/
 
 # VPS-only backups (deploy/backup.sh)
 backups/
+
+# Doctor-uploaded documents (private)
+media/

@@ -2,25 +2,22 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
-    # --- doctor workflow ---
-    path("",                    views.upload,              name="upload"),
-    path("dataset/",            views.dataset,             name="dataset"),
-    path("editor/<int:sub_id>/",views.editor,              name="editor"),
-    path("publish/",            views.publish,             name="publish"),
-    path("download/",           views.download,            name="download"),
-    path("flow/",               views.flow,                name="flow"),
-    path("add-questions/",      views.add_questions,       name="add_questions"),
+    # --- 3 pages ---
+    path("",                      views.upload,        name="upload"),
+    path("modules/",              views.modules,       name="modules"),
+    path("download/",             views.download,      name="download"),
 
-    # --- delete actions ---
-    path("delete/item/",        views.delete_item,         name="delete_item"),
-    path("delete/subtopic/",    views.delete_subtopic,     name="delete_subtopic"),
-    path("delete/topic/",       views.delete_topic,        name="delete_topic"),
+    # --- review action (Page 2 JS calls this) ---
+    path("review/<int:item_id>/", views.review_item,   name="review_item"),
+    path("upload/undo/",          views.undo_upload,   name="undo_upload"),
+    path("save-module/<int:sub_id>/", views.save_module, name="save_module"),
 
-    # --- draft discard / rollback ---
-    path("discard/",            views.discard,             name="discard"),
-    path("rollback/",           views.rollback,            name="rollback"),
+    # --- Page 1 documents ---
+    path("documents/upload/",                views.upload_document,   name="upload_document"),
+    path("documents/<int:doc_id>/download/", views.document_download, name="document_download"),
+    path("documents/<int:doc_id>/delete/",   views.document_delete,   name="document_delete"),
 
-    # --- APIs ---
+    # --- APIs (page illa, venumna keep) ---
     path("api/release/latest/", views.api_release_latest,  name="api_release_latest"),
     path("api/release/",        views.api_release_list,    name="api_release_list"),
     path("api/dataset/",        views.api_dataset,         name="api_dataset"),

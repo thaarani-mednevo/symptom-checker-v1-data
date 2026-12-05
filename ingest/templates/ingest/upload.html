@@ -1,7 +1,67 @@
 {% extends "ingest/base.html" %}{% block content %}
+
+<div class="card" style="border:2px solid #0f766e">
+  <h2>📄 Upload doctor document</h2>
+  <p class="hint">Upload the doctor's document here. The original file is saved, and (optionally) the symptoms / questions / red flags in it are added to the draft automatically.</p>
+  <form method="post" action="{% url 'upload_document' %}" enctype="multipart/form-data">{% csrf_token %}
+    <input type="file" name="document" multiple required accept="{{ accept }}">
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <div style="flex:1;min-width:160px"><label>Topic <span class="hint">(optional)</span></label><input name="topic" list="tl" placeholder="e.g. Breast" autocomplete="off"></div>
+      <div style="flex:1;min-width:160px"><label>Sub-topic <span class="hint">(optional)</span></label><input name="subtopic" list="sl" placeholder="e.g. Breast pain" autocomplete="off"></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;font-weight:400">
+      <input type="checkbox" name="extract" checked style="width:auto"> Extract data from the document into the draft
+    </label>
+    <br><button type="submit">Upload &amp; save →</button>
+  </form>
+
+  {% if documents %}
+  <table style="margin-top:14px">
+    <tr><th>Document</th><th>Size</th><th>Items</th><th>Uploaded</th><th></th></tr>
+    {% for doc in documents %}
+    <tr>
+      <td>{{ doc.original_name }}</td>
+      <td>{{ doc.size|filesizeformat }}</td>
+      <td>{{ doc.items_added }}</td>
+      <td>{{ doc.uploaded_at|date:"d M Y, H:i" }}</td>
+      <td style="white-space:nowrap">
+        <a href="{% url 'document_download' doc.id %}" class="btn" style="padding:4px 10px">⬇</a>
+        <form method="post" action="{% url 'document_delete' doc.id %}" style="display:inline" onsubmit="return confirm('Delete this document?')">{% csrf_token %}
+          <button class="danger" style="padding:4px 10px">✕</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+
+{% if uploads %}
+<div class="card">
+  <h2 style="margin-top:0">↩ Uploaded files <span class="hint">(uploaded the wrong file? Click Undo to remove all items that came from it)</span></h2>
+  <table>
+    <tr><th>File</th><th>Items</th><th>Questions</th><th>Reviewed</th><th>Last upload</th><th></th></tr>
+    {% for u in uploads %}
+    <tr>
+      <td>{{ u.source_file }}</td><td>{{ u.n }}</td><td>{{ u.q }}</td>
+      <td>{{ u.reviewed }}{% if u.reviewed %} <span class="hint">(approved / disapproved)</span>{% endif %}</td>
+      <td>{{ u.last|date:"d M Y, H:i" }}</td>
+      <td>
+        <form method="post" action="{% url 'undo_upload' %}" onsubmit="return confirm(this.dataset.msg)"
+              data-msg="Undo: remove the upload '{{ u.source_file }}'? {{ u.n }} item(s) will be deleted{% if u.reviewed %} (including {{ u.reviewed }} reviewed questions){% endif %}. This cannot be undone.">
+          {% csrf_token %}<input type="hidden" name="file" value="{{ u.source_file }}">
+          <button class="danger" style="padding:4px 12px">↩ Undo</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
 <div class="grid">
 <div class="card">
-  <h2>Add data</h2>
+  <h2>✍️ Or add data manually</h2>
   <p class="hint">Tell the symptom checker what it should know: symptoms, follow-up questions, red flags, information and sources.
   Add as much as you like to a sub-topic &mdash; type, fill by section, or upload files. We detect the format for you, and you can come back and add more any time.</p>
 
@@ -16,7 +76,7 @@
       </span>
     </div>
     <div id="qb-rows"></div>
-    <div class="hint" style="margin-top:6px">Question type pannunga → <b>+ Add option</b> click → options type pannunga (Enter = next option). Option pakkathula <b>↳</b> click panna follow-up question add pannalaam. Mudinjadhum normal-a add button click pannunga.</div>
+    <div class="hint" style="margin-top:6px">Type a question → click <b>+ Add option</b> → type the options (Enter = next option). Click <b>↳</b> next to an option to add a follow-up question. When you're done, click the normal Add button.</div>
   </div>
 
   <script>
@@ -151,13 +211,11 @@
 
 <div class="card" id="browser">
   <h2>Your data <span class="tag">draft</span></h2>
-  <p class="hint">Pick a topic, then a sub-topic, to see everything inside it. Draft data is not visible to the symptom checker until you publish.</p>
+  <p class="hint">Pick a topic, then a sub-topic, to see everything inside it.</p>
   <div id="crumbs" class="hint" style="margin:8px 0"></div>
   <div id="bview"></div>
   <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
-    <a href="{% url 'flow' %}" class="btn">Test the checker →</a>
-    <a href="{% url 'publish' %}" class="btn" style="background:#475569">Publish</a>
-    <a href="{% url 'dataset' %}" class="btn" style="background:#e2e8f0;color:#334155">See everything</a>
+    <a href="{% url 'modules' %}" class="btn">Next: Review →</a>
   </div>
 </div>
 </div>
@@ -232,8 +290,7 @@
       var row = el("div"); row.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
       var more = el("button",null,"➕ Add more to this sub-topic"); more.type="button";
       more.onclick=function(){ fillForm(topic.name,sub.name); var ta=document.querySelector(".addform textarea"); if(ta){ta.focus(); ta.scrollIntoView({block:"center"});} };
-      var ed = el("a","btn","✏️ Edit"); ed.href=sub.edit; ed.style.background="#475569";
-      row.appendChild(more); row.appendChild(ed); view.appendChild(row);
+      row.appendChild(more); view.appendChild(row);
     }
   }
   fillForm(cur.t, cur.s);

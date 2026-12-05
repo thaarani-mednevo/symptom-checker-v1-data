@@ -5,6 +5,10 @@ CATEGORIES = [("symptoms", "Symptoms"), ("questions", "Questions"), ("sources", 
 FORMATS = [("manual", "Manual text"), ("table", "Table (grid)"), ("wordstyle", "Word-style paragraph"),
            ("json", "JSON"), ("vector", "Vector JSON"), ("csv", "CSV"),
            ("pdf", "PDF"), ("docx", "Word (.docx)"), ("xlsx", "Excel (.xlsx)")]
+RESPONSE_TYPES = [("single_choice", "Single choice"), ("multi_choice", "Multiple choice"),
+                  ("yes_no", "Yes / No"), ("text", "Free text"), ("number", "Number")]
+REVIEW_STATUS = [("pending", "Pending"), ("approved", "Approved"),
+                 ("disapproved", "Disapproved"), ("edited", "Edited - re-approve")]
 
 
 class Topic(models.Model):                       # e.g. "Breast"
@@ -17,6 +21,8 @@ class Subtopic(models.Model):                    # e.g. "Breast pain"
     topic    = models.ForeignKey(Topic, on_delete=models.CASCADE, related_name="subtopics")
     name     = models.CharField(max_length=120)
     keywords = models.TextField(blank=True, help_text="Extra detect keywords, comma-separated")
+    review_saved = models.BooleanField(default=False)          # doctor "Save module" pannitaara
+    saved_at     = models.DateTimeField(null=True, blank=True)
     class Meta:
         ordering = ["name"]
         unique_together = [("topic", "name")]
@@ -36,8 +42,21 @@ class Item(models.Model):                        # one symptom / question / sour
     created_at      = models.DateTimeField(auto_now_add=True)
     updated_at      = models.DateTimeField(auto_now=True)
 
+    # --- doctor review (Page 2): questions mattum ---
+    response_type   = models.CharField(max_length=20, choices=RESPONSE_TYPES, blank=True)
+    review_status   = models.CharField(max_length=12, choices=REVIEW_STATUS, default="pending")
+    review_reason   = models.TextField(blank=True)
+    review_original = models.JSONField(null=True, blank=True)   # edit-ku munnadi irundha original
+    reviewed_at     = models.DateTimeField(null=True, blank=True)
+    meta            = models.JSONField(default=dict, blank=True)   # qid, section, note, followup, rdoc
+
     class Meta:
         ordering = ["subtopic__topic__name", "subtopic__name", "category", "order_index", "id"]
+
+    def save(self, *args, **kw):
+        if self.category == "questions" and not self.response_type:
+            self.response_type = "single_choice" if self.options else "text"
+        super().save(*args, **kw)
 
     @property
     def label(self):
@@ -65,3 +84,17 @@ class Release(models.Model):
     def next_version(cls):
         last = cls.objects.order_by("-version").first()
         return (last.version + 1) if last else 1
+
+
+class Document(models.Model):
+    """Original document uploaded by the doctor (kept as-is, private)."""
+    file          = models.FileField(upload_to="documents/%Y/%m/")
+    original_name = models.CharField(max_length=255)
+    size          = models.PositiveIntegerField(default=0)
+    items_added   = models.PositiveIntegerField(default=0)   # draft items extracted from it
+    uploaded_by   = models.CharField(max_length=150, blank=True)
+    uploaded_at   = models.DateTimeField(auto_now_add=True)
+
+    class Meta: ordering = ["-uploaded_at"]
+
+    def __str__(self): return self.original_name

@@ -38,14 +38,10 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;bord
 </style></head><body>
 <nav>
   {% with cur=request.resolver_match.url_name %}
-  <a href="{% url 'upload' %}"   {% if cur == 'upload' %}class="on"{% endif %}>1 · Add data</a>
-  <a href="{% url 'dataset' %}"  {% if cur == 'dataset' or cur == 'editor' %}class="on"{% endif %}>2 · Review data</a>
-  <a href="{% url 'flow' %}"     {% if cur == 'flow' %}class="on"{% endif %}>3 · Test checker</a>
-  <a href="{% url 'publish' %}"  {% if cur == 'publish' %}class="on"{% endif %}>4 · Publish</a>
-  <a href="{% url 'download' %}" {% if cur == 'download' %}class="on"{% endif %}>5 · Download &amp; API</a>
+  <a href="{% url 'upload' %}"   {% if cur == 'upload' %}class="on"{% endif %}>1 · Upload</a>
+  <a href="{% url 'modules' %}"  {% if cur == 'modules' %}class="on"{% endif %}>2 · Review</a>
+  <a href="{% url 'download' %}" {% if cur == 'download' %}class="on"{% endif %}>3 · View &amp; Download</a>
   {% endwith %}
-  {% if unpublished %}<span class="badge">{{ unpublished }} unpublished changes</span>{% endif %}
-  {% if latest_release %}<span class="rel">Live: v{{ latest_release.version }}</span>{% elif latest %}<span class="rel">Live: v{{ latest.version }}</span>{% else %}<span class="rel">No release yet</span>{% endif %}
   {% if user.is_authenticated %}
   <form method="post" action="{% url 'logout' %}" style="margin:0">{% csrf_token %}
     <button style="background:#0b5c55;padding:5px 12px;font-size:13px">Logout ({{ user.username }})</button>

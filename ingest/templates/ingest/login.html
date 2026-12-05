@@ -12,7 +12,7 @@ button{margin-top:18px;width:100%;background:#0f766e;color:#fff;border:0;padding
 </style></head><body>
 <form class="box" method="post">{% csrf_token %}
   <h2>Doctor Data Hub</h2>
-  <p class="hint">Login pannunga</p>
+  <p class="hint">Please log in</p>
   {% if form.errors %}<div class="err">Username or password is wrong.</div>{% endif %}
   <label>Username</label>
   <input name="username" autofocus autocomplete="username" required>
